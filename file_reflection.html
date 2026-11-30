@@ -58,8 +58,52 @@
     color: var(--text);
     font: inherit;
   }
+
+  /* Toggle switch */
+  .toggle {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    margin-top: 1.25rem;
+    cursor: pointer;
+  }
+  .toggle input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+  }
+  .track {
+    flex: none;
+    position: relative;
+    width: 2.75rem;
+    height: 1.5rem;
+    border-radius: 999px;
+    background: var(--line);
+    transition: background .15s;
+  }
+  .track::after {
+    content: "";
+    position: absolute;
+    top: .2rem;
+    left: .2rem;
+    width: 1.1rem;
+    height: 1.1rem;
+    border-radius: 50%;
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--muted);
+    transition: transform .15s;
+  }
+  .toggle input:checked + .track { background: var(--accent); }
+  .toggle input:checked + .track::after { transform: translateX(1.25rem); box-shadow: none; }
+  .toggle input:focus-visible + .track { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .toggle input:disabled + .track { opacity: .45; }
+  .toggle input:disabled ~ .label { opacity: .6; }
+  .toggle.disabled { cursor: not-allowed; }
+  .label small { display: block; color: var(--muted); font-size: .85rem; }
+
   button {
-    margin-top: 1rem;
+    margin-top: 1.25rem;
     width: 100%;
     padding: .75rem 1rem;
     border: 0;
@@ -79,12 +123,21 @@
 <body>
 <main>
   <h1>Save a copy of a file</h1>
-  <p>Choose a file, then save a copy of it wherever you like.</p>
+  <p>Choose a file, then save a copy of it.</p>
 
   <label for="file" hidden>File to save</label>
   <input type="file" id="file">
 
-  <button type="button" id="save" disabled>Save as…</button>
+  <label class="toggle" id="toggleWrap">
+    <input type="checkbox" id="askWhere" checked>
+    <span class="track" aria-hidden="true"></span>
+    <span class="label">
+      Choose where to save
+      <small id="toggleHint">Opens a Save As dialog.</small>
+    </span>
+  </label>
+
+  <button type="button" id="save" disabled>Save</button>
   <div id="info" role="status" aria-live="polite"></div>
 </main>
 
@@ -93,6 +146,30 @@
   var input = document.getElementById('file');
   var button = document.getElementById('save');
   var info = document.getElementById('info');
+  var toggle = document.getElementById('askWhere');
+  var toggleWrap = document.getElementById('toggleWrap');
+  var hint = document.getElementById('toggleHint');
+
+  var canPick = typeof window.showSaveFilePicker === 'function';
+
+  // Toggle on = Save As dialog; off = regular download to the default folder.
+  // If this browser has no Save As API, the toggle is off and locked.
+  if (!canPick) {
+    toggle.checked = false;
+    toggle.disabled = true;
+    toggleWrap.classList.add('disabled');
+    hint.textContent = 'Not supported by this browser. The file will download normally.';
+  } else {
+    updateHint();
+  }
+
+  function updateHint() {
+    if (!canPick) return;
+    hint.textContent = toggle.checked
+      ? 'Opens a Save As dialog.'
+      : 'Downloads straight to your default folder.';
+  }
+  toggle.addEventListener('change', updateHint);
 
   function say(msg, isError) {
     info.textContent = msg;
@@ -105,28 +182,20 @@
     say(file ? file.name + ' (' + file.size.toLocaleString() + ' bytes) ready.' : '');
   });
 
-  button.addEventListener('click', async function () {
-    var file = input.files[0];
-    if (!file) return;
-
-    // Preferred: File System Access API (Chrome, Edge, Opera) -
-    // always shows a real "Save as" dialog.
-    if (window.showSaveFilePicker) {
-      try {
-        var handle = await window.showSaveFilePicker({ suggestedName: file.name });
-        var writable = await handle.createWritable();
-        await writable.write(file);   // streams the file's bytes
-        await writable.close();
-        say('Saved as ' + handle.name + '.');
-      } catch (err) {
-        if (err.name === 'AbortError') say('Save cancelled.');
-        else say('Could not save: ' + err.message, true);
-      }
-      return;
+  async function saveWithDialog(file) {
+    try {
+      var handle = await window.showSaveFilePicker({ suggestedName: file.name });
+      var writable = await handle.createWritable();
+      await writable.write(file);
+      await writable.close();
+      say('Saved as ' + handle.name + '.');
+    } catch (err) {
+      if (err.name === 'AbortError') say('Save cancelled.');
+      else say('Could not save: ' + err.message, true);
     }
+  }
 
-    // Fallback (Firefox, Safari): a normal download. The browser shows
-    // the Save As dialog only if it's set to "ask where to save files".
+  function saveAsDownload(file) {
     var url = URL.createObjectURL(file);
     var a = document.createElement('a');
     a.href = url;
@@ -135,7 +204,14 @@
     a.click();
     a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
-    say('Download started. Your browser may ask where to save it, depending on its settings.');
+    say('Download started for ' + file.name + '.');
+  }
+
+  button.addEventListener('click', function () {
+    var file = input.files[0];
+    if (!file) return;
+    if (toggle.checked) saveWithDialog(file);
+    else saveAsDownload(file);
   });
 })();
 </script>
