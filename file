@@ -1,0 +1,4 @@
+#!/bin/sh
+
+# Some shell script
+whoami > /tmp/whoami
